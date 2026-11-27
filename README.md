@@ -12,3 +12,12 @@ Report problems at [github.com/regulad/RosellaView/issues](https://github.com/re
 Licensed under the [GNU Affero General Public License v3.0 or later](LICENSE.md).
 
 RosellaView is not affiliated with or endorsed by Apple Inc. Apple, AirPlay, iPhone, iPad and Mac are trademarks of Apple Inc., registered in the U.S. and other countries and regions.
+
+## Credits
+
+Originally created by [@regulad](https://github.com/regulad).
+
+This project is a modified fork of
+[regulad/RosellaView](https://github.com/regulad/RosellaView).
+
+All credits for the original work go to the original author.
