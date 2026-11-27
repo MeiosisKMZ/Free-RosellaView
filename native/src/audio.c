@@ -36,7 +36,6 @@ static const uint8_t AAC_LC_ASC[2] = {0x12, 0x10};
 static const uint8_t AAC_ELD_ASC[4] = {0xf8, 0xe8, 0x50, 0x00};
 #define AAC_LC_FRAME 1024
 
-
 #define MAX_CONCEAL RATE /* gaps longer than this are a new timeline, not loss */
 
 struct audio_pipeline {
