@@ -9,7 +9,6 @@ RosellaView mirrors the screen of an iPhone, iPad or Mac and plays its audio. Fo
 - **Full-screen video from a Mac** (any frame rate).
 - **Audio-only AirPlay** (music, podcasts).
 - **The full range of brightness from iPhones and iPads**: near-black and near-white shades stay distinct.
-- **The spoken "Preview."** (until the watermark is removed) is heard only while the sender is playing sound.
 
 ## May not work
 

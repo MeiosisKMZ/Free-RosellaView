@@ -5,8 +5,7 @@
  * (.claude/docs/DECISIONS.md D3), so:
  *   ct 4 (AAC-LC)            passes through untouched;
  *   ct 2 (ALAC), 8 (AAC-ELD) are decoded with libavcodec, then
- *   ct 1 (PCM) and decoded audio get the spoken watermark mixed in (while
- *   enabled) and are wrapped in FLAC VERBATIM frames
+ *   ct 1 (PCM) and decoded audio are wrapped in FLAC VERBATIM frames
  *   (no compression, so the CPU cost is about that of a copy).
  * All AirPlay formats here are 44.1 kHz stereo.
  *
@@ -37,12 +36,6 @@ static const uint8_t AAC_LC_ASC[2] = {0x12, 0x10};
 static const uint8_t AAC_ELD_ASC[4] = {0xf8, 0xe8, 0x50, 0x00};
 #define AAC_LC_FRAME 1024
 
-#define PREVIEW_INTERVAL (5 * RATE) /* samples between spoken watermarks */
-#define PREVIEW_FIRST (2 * RATE)    /* the first comes this far into a stream */
-#define DUCK_FULL 1024              /* programme gain, Q10 */
-#define DUCK_LOW 307                /* ~30% while the voice speaks */
-#define DUCK_STEP 2                 /* per sample: ~8 ms ramps, so ducking doesn't click */
-#define LIMIT_KNEE 24576            /* soft limiter knee (~-2.5 dBFS) */
 
 #define MAX_CONCEAL RATE /* gaps longer than this are a new timeline, not loss */
 
@@ -56,12 +49,6 @@ struct audio_pipeline {
     size_t pcm_frames;
     uint64_t flac_frame;
     uint8_t *flac_buf;
-    int16_t *preview; /* spoken watermark, mono */
-    size_t preview_len;
-    int preview_enabled;
-    size_t preview_pos;    /* < preview_len while the clip is playing */
-    uint64_t preview_wait; /* samples until the next clip starts */
-    int duck;              /* current programme gain, Q10 */
     int have_rtp;
     uint32_t next_rtp; /* RTP timestamp expected for the next packet */
     uint64_t concealed;
@@ -106,83 +93,17 @@ audio_pipeline *audio_create(fmp4_output out, void *ctx) {
     p->pkt = av_packet_alloc();
     p->frame = av_frame_alloc();
     p->flac_buf = malloc(flac_max_frame_bytes(CHANNELS));
-    p->duck = DUCK_FULL;
     return p;
 }
 
 void audio_destroy(audio_pipeline *p) {
     if (!p) return;
-    free(p->preview);
     close_decoder(p);
     av_packet_free(&p->pkt);
     av_frame_free(&p->frame);
     fmp4_audio_destroy(p->mux);
     free(p->flac_buf);
     free(p);
-}
-
-void audio_set_preview_clip(audio_pipeline *p, const int16_t *clip, size_t samples) {
-    free(p->preview);
-    p->preview = NULL;
-    p->preview_len = 0;
-    if (!clip || !samples) return;
-    p->preview = malloc(samples * sizeof *clip);
-    if (!p->preview) return;
-    memcpy(p->preview, clip, samples * sizeof *clip);
-    p->preview_len = samples;
-    p->preview_pos = samples;
-}
-
-void audio_set_preview_enabled(audio_pipeline *p, int enabled) {
-    if (enabled && !p->preview_enabled) {
-        p->preview_wait = PREVIEW_FIRST;
-        p->preview_pos = p->preview_len;
-    }
-    p->preview_enabled = enabled;
-}
-
-/* Above the knee, compresses smoothly towards full scale instead of clipping
- * (hard clipping the boosted voice crackled). */
-static int16_t soft_limit(int m) {
-    int a = m < 0 ? -m : m;
-    if (a > LIMIT_KNEE) {
-        const int room = 32767 - LIMIT_KNEE;
-        a = LIMIT_KNEE + (int)((int64_t)(a - LIMIT_KNEE) * room / (a - LIMIT_KNEE + room));
-    }
-    return (int16_t)(m < 0 ? -a : a);
-}
-
-/* Mixes the spoken watermark into interleaved s16 frames in place: the voice
- * boosted ~3 dB (x1.4) over the programme, which ramps down to 30% while it
- * speaks, through a soft limiter. */
-static void mix_preview(audio_pipeline *p, int16_t *pcm, size_t frames) {
-    if (!p->preview_len || (!p->preview_enabled && p->duck == DUCK_FULL)) return;
-    for (size_t i = 0; i < frames; i++) {
-        int v = 0, speaking = 0;
-        if (p->preview_enabled) {
-            if (p->preview_pos >= p->preview_len) {
-                if (p->preview_wait > 0) {
-                    p->preview_wait--;
-                } else {
-                    p->preview_pos = 0;
-                    p->preview_wait = PREVIEW_INTERVAL - p->preview_len;
-                }
-            }
-            if (p->preview_pos < p->preview_len) {
-                v = p->preview[p->preview_pos++] * 7 / 5;
-                speaking = 1;
-            }
-        }
-        if (speaking && p->duck > DUCK_LOW) {
-            p->duck = p->duck - DUCK_STEP < DUCK_LOW ? DUCK_LOW : p->duck - DUCK_STEP;
-        } else if (!speaking && p->duck < DUCK_FULL) {
-            p->duck = p->duck + DUCK_STEP > DUCK_FULL ? DUCK_FULL : p->duck + DUCK_STEP;
-        }
-        if (v == 0 && p->duck == DUCK_FULL) continue;
-        for (int c = 0; c < CHANNELS; c++) {
-            pcm[i * CHANNELS + c] = soft_limit(pcm[i * CHANNELS + c] * p->duck / DUCK_FULL + v);
-        }
-    }
 }
 
 void audio_reset(audio_pipeline *p) {
@@ -239,7 +160,6 @@ static void queue_pcm(audio_pipeline *p, const int16_t *pcm, size_t frames) {
         size_t take = frames < FLAC_BLOCK ? frames : FLAC_BLOCK;
         uint64_t ts = p->in_ts_ns ? p->in_ts_ns + p->in_pos * 1000000000ull / RATE : 0;
         memcpy(p->pcm, pcm, take * CHANNELS * sizeof *pcm);
-        mix_preview(p, p->pcm, take);
         p->pcm_sink(p->pcm_sink_ctx, p->pcm, take, ts);
         p->in_pos += take;
         pcm += take * CHANNELS;
@@ -253,7 +173,6 @@ static void queue_pcm(audio_pipeline *p, const int16_t *pcm, size_t frames) {
         }
         p->in_pos += take;
         memcpy(p->pcm + p->pcm_frames * CHANNELS, pcm, take * CHANNELS * sizeof *pcm);
-        mix_preview(p, p->pcm + p->pcm_frames * CHANNELS, take);
         p->pcm_frames += take;
         pcm += take * CHANNELS;
         frames -= take;

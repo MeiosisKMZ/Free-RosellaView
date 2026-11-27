@@ -30,8 +30,11 @@ SENTRY_CLI="npx -y @sentry/cli@3.8.2"
 SENTRY_UPLOAD=${SENTRY_UPLOAD:-1}
 if command -v vega > /dev/null; then
   in_vega() { bash -c "$1"; }
-else
+elif command -v distrobox > /dev/null; then
   in_vega() { distrobox enter vega -- bash -lc "$1"; }
+else
+  echo "vega SDK not found (install it in the 'vega' distrobox)" >&2
+  exit 1
 fi
 
 # Releases are identified by the build number alone: the manifest's version
@@ -43,13 +46,6 @@ BUILD_NUMBER=$(sed -n 's/^version *= *"\([0-9][0-9]*\)".*/\1/p' "$APP/manifest.t
 PACKAGE_VERSION=$(sed -n 's/^  "version": "\(.*\)".*/\1/p' "$APP/package.json")
 [ "$PACKAGE_VERSION" = "$BUILD_NUMBER.0.0" ] \
   || { echo "app/package.json version $PACKAGE_VERSION != $BUILD_NUMBER.0.0 (run scripts/bump.sh $BUILD_NUMBER)" >&2; exit 1; }
-# Production IAP verifies the Appstore's responses with the app's public key
-# (developer console: Upload Your App File > View public key). Without it,
-# purchase() fails with code 4: build 3's review.
-if [ "$ENVIRONMENT" = production ] && [ ! -s "$APP/assets/raw/AppstoreAuthenticationKey.pem" ]; then
-  echo "missing $APP/assets/raw/AppstoreAuthenticationKey.pem (production IAP)" >&2
-  exit 1
-fi
 GIT=$(git -C "$ROOT" rev-parse --short=12 HEAD)
 # app/package-lock.json changes on every build (the local module tarball's
 # checksum), so it doesn't count.
@@ -69,26 +65,12 @@ if [ "$ENVIRONMENT" = production ] && [ "$TAG" = "$BUILD_NUMBER" ] && [ "${GIT%%
 fi
 DIST=vega
 
-# Stamp the release into the bundle, and (development builds only) let the
-# app reach the IAP App Tester; restore the committed files afterwards.
+# Stamp the release into the bundle; restore the committed files afterwards.
 BUILD_INFO="$APP/src/buildInfo.ts"
 MANIFEST="$APP/manifest.toml"
 cp "$BUILD_INFO" "$BUILD_INFO.orig"
 cp "$MANIFEST" "$MANIFEST.orig"
 trap 'mv "$BUILD_INFO.orig" "$BUILD_INFO"; mv "$MANIFEST.orig" "$MANIFEST"' EXIT
-if [ "$ENVIRONMENT" = development ]; then
-  # Sandbox purchases (ProjectRosella/VEGA.md, In-app purchases). Inert
-  # without App Tester installed, but kept out of production builds.
-  cat >> "$MANIFEST" <<'TESTER'
-
-# IAP App Tester (sandbox purchases): development builds only (scripts/build.sh).
-[[wants.service]]
-id = "com.amazon.iap.tester.service"
-
-[[wants.module]]
-id = "/com.amazonappstore.iap.tester@IIAPTesterUI"
-TESTER
-fi
 cat > "$BUILD_INFO" <<EOF
 // Written by scripts/build.sh before each build; these are the values for an
 // ad-hoc \`npm run build\`.
@@ -100,10 +82,10 @@ export const BUILD = {
 };
 EOF
 
-# Production builds are what's submitted: armv7 only (the Fire TV Stick; the
-# other targets are for the Vega Virtual Device) and unsigned, since Amazon
-# re-signs submitted packages. Development builds keep every target and the
-# developer signature that sideloading needs.
+# armv7 is the Fire TV Stick target; the other architectures are for the Vega
+# Virtual Device. Development builds default to armv7; set RV_TARGET to
+# aarch64 or x86_64 when building for the virtual device. Production uploads
+# stay armv7-only and unsigned, since Amazon re-signs submitted packages.
 # RV_CCACHE=1 (CI) compiles through ccache, so a fresh checkout's new mtimes
 # don't cost a full rebuild.
 CMAKE_LAUNCHER=""
@@ -114,21 +96,26 @@ if [ "$ENVIRONMENT" = production ]; then
   NATIVE_BUILD="npm run build:js && vega build -b Release -t armv7$CMAKE_LAUNCHER"
   APP_TARGET="--target armv7 --additional-native-options \"--no-profile\""
 else
-  NATIVE_BUILD="npm run build"
-  APP_TARGET=""
+  BUILD_TARGET=${RV_TARGET:-armv7}
+  case "$BUILD_TARGET" in
+    armv7|aarch64|x86_64) ;;
+    *) echo "unsupported RV_TARGET '$BUILD_TARGET' (use armv7, aarch64 or x86_64)" >&2; exit 1 ;;
+  esac
+  NATIVE_BUILD="npm run build:js && vega build -b Release -t $BUILD_TARGET$CMAKE_LAUNCHER"
+  APP_TARGET="--target $BUILD_TARGET"
 fi
 
 echo "== $RELEASE ($ENVIRONMENT)"
 in_vega "set -euo pipefail
   cd '$ROOT/native'
   [ -d node_modules ] || npm install --no-audit --no-fund > /dev/null 2>&1
-  ($NATIVE_BUILD) > /tmp/rv-native-build.log 2>&1 || { grep -E 'error|FAILED' /tmp/rv-native-build.log | head -20; exit 1; }
+  ($NATIVE_BUILD) > /tmp/rv-native-build.log 2>&1 || { grep -iE -C 3 'error|FAILED' /tmp/rv-native-build.log | head -100; exit 1; }
   rm -f ./*.tgz
   npm pack --ignore-scripts > /dev/null 2>&1
   # The native UI component (GL surface view): its own package.
   cd '$ROOT/native-view'
   [ -d node_modules ] || npm install --no-audit --no-fund > /dev/null 2>&1
-  ($NATIVE_BUILD) > /tmp/rv-view-build.log 2>&1 || { grep -E 'error|FAILED' /tmp/rv-view-build.log | head -20; exit 1; }
+  ($NATIVE_BUILD) > /tmp/rv-view-build.log 2>&1 || { grep -iE -C 3 'error|FAILED' /tmp/rv-view-build.log | head -100; exit 1; }
   rm -f ./*.tgz
   npm pack --ignore-scripts > /dev/null 2>&1
   cd '$APP'
@@ -136,7 +123,7 @@ in_vega "set -euo pipefail
   npm install --no-audit --no-fund file:../native/rosellaview-native-0.1.0.tgz file:../native-view/rosellaview-surface-0.1.0.tgz > /dev/null
   # -output-source-map: Hermes writes index.hermes.bundle.map next to the bytecode.
   npx react-native build-vega --build-type Release --build-number $BUILD_NUMBER $APP_TARGET --hermes-flags '-O,-w,-output-source-map' > /tmp/rv-app-build.log 2>&1 \
-    || { grep -iE 'error|FAILED' /tmp/rv-app-build.log | head -20; exit 1; }
+    || { grep -iE -C 3 'error|FAILED' /tmp/rv-app-build.log | head -100; exit 1; }
 "
 
 BUNDLES="$APP/build/lib/rn-bundles/Release"

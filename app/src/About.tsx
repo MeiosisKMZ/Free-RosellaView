@@ -128,7 +128,7 @@ export const About = ({
           To find and fix problems, RosellaView sends crash reports and diagnostics to Sentry (sentry.io): errors,
           playback and performance statistics, this TV's software version, and the model and operating system version of
           the device you mirror from (such as "iPhone18,1, iOS 27"). Nothing that identifies you or your devices is
-          sent: no names, IDs or addresses. Purchases are handled by the Amazon Appstore. Privacy policy: {PRIVACY_URL}
+          sent: no names, IDs or addresses. Privacy policy: {PRIVACY_URL}
         </Text>
 
         <Heading>Licence</Heading>

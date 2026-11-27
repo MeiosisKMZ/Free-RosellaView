@@ -40,7 +40,10 @@ ExternalProject_Add(openssl_ext
       no-ui-console no-legacy no-quic no-comp no-ssl3 no-afalgeng
       "CFLAGS=${_rv_openssl_cflags}"
       --prefix=<INSTALL_DIR> --libdir=lib --openssldir=/nonexistent
-  BUILD_COMMAND make -j8 build_libs
+  # Each architecture is built concurrently by the Vega SDK. Use its job
+  # limit here too; a separate -j8 per architecture races OpenSSL's temporary
+  # archive and dependency files under the multi-architecture build.
+  BUILD_COMMAND make -j${VODKA_NUM_JOBS} build_libs
   INSTALL_COMMAND make install_dev
   BUILD_BYPRODUCTS <INSTALL_DIR>/lib/libcrypto.a
   LOG_CONFIGURE ON

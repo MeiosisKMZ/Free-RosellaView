@@ -43,10 +43,6 @@ static fmp4_muxer *g_mux;
 static receiver_video_sink g_audio_sink;
 static pthread_mutex_t g_audio_lock = PTHREAD_MUTEX_INITIALIZER;
 static audio_pipeline *g_audio;
-static int g_watermark = 1; /* until the unlock is purchased (JS decides) */
-
-/* Spoken watermark, shipped as an app asset (scripts/make-preview-clip.sh). */
-#define PREVIEW_CLIP "/pkg/assets/raw/preview.pcm"
 
 static void emit(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -79,40 +75,6 @@ static void audio_output(void *ctx, enum fmp4_kind kind, uint8_t *data, size_t l
     } else {
         free(data);
     }
-}
-
-/* Under g_audio_lock. The spoken watermark is mixed into every audio stream,
- * mirroring included; it is only heard while the sender is actually sending
- * audio (iOS stops while nothing plays), and its 5 s count only advances
- * with incoming samples. */
-static void update_preview_locked(void) {
-    if (g_audio) audio_set_preview_enabled(g_audio, g_watermark);
-}
-
-static void load_preview_clip_locked(void) {
-    FILE *f = fopen(PREVIEW_CLIP, "rb");
-    int16_t *clip;
-    long n;
-    if (!f) {
-        emit("{\"type\":\"error\",\"where\":\"preview_clip\",\"path\":\"%s\"}", PREVIEW_CLIP);
-        return;
-    }
-    fseek(f, 0, SEEK_END);
-    n = ftell(f);
-    rewind(f);
-    clip = n > 0 ? malloc((size_t)n) : NULL;
-    if (clip && fread(clip, 1, (size_t)n, f) == (size_t)n) {
-        audio_set_preview_clip(g_audio, clip, (size_t)n / sizeof *clip);
-    }
-    free(clip);
-    fclose(f);
-}
-
-void receiver_set_watermark(int on) {
-    pthread_mutex_lock(&g_audio_lock);
-    g_watermark = on != 0;
-    update_preview_locked();
-    pthread_mutex_unlock(&g_audio_lock);
 }
 
 static void audio_reset_locked(void) {
@@ -532,6 +494,10 @@ char *receiver_native_video_json(void) {
 static void cb_video_process(void *cls, raop_ntp_t *ntp, video_decode_struct *data) {
     (void)cls;
     (void)ntp;
+    if (!data || !data->data || data->data_len <= 0) {
+        emit("{\"type\":\"error\",\"where\":\"video_process\",\"reason\":\"invalid access unit\"}");
+        return;
+    }
     pthread_mutex_lock(&g_timing_lock);
     if (data->ntp_time_remote) {
         uint64_t t = data->ntp_time_remote;
@@ -563,6 +529,10 @@ static void cb_video_process(void *cls, raop_ntp_t *ntp, video_decode_struct *da
 
 static void cb_audio_process(void *cls, raop_ntp_t *ntp, audio_decode_struct *data) {
     (void)cls;
+    if (!data || !data->data || data->data_len <= 0) {
+        emit("{\"type\":\"error\",\"where\":\"audio_process\",\"reason\":\"invalid packet\"}");
+        return;
+    }
     atomic_fetch_add(&g_audio_packets, 1);
     atomic_fetch_add(&g_audio_bytes, (uint_fast64_t)data->data_len);
     pthread_mutex_lock(&g_audio_lock);
@@ -667,8 +637,6 @@ static void cb_audio_get_format(void *cls, unsigned char *ct, unsigned short *sp
     pthread_mutex_lock(&g_audio_lock);
     if (g_audio) {
         rc = audio_set_format(g_audio, *ct);
-        audio_set_preview_enabled(g_audio, 0); /* restart the countdown for the new stream */
-        update_preview_locked();
     }
     pthread_mutex_unlock(&g_audio_lock);
     if (rc != 0) emit("{\"type\":\"error\",\"where\":\"audio_set_format\",\"ct\":%u}", *ct);
@@ -819,7 +787,6 @@ int receiver_start(const char *base_name) {
     if (!g_audio) {
         g_audio = audio_create(audio_output, NULL);
         if (g_audio_consumer_on) audio_set_pcm_sink(g_audio, native_pcm, NULL);
-        load_preview_clip_locked();
     }
     pthread_mutex_unlock(&g_audio_lock);
 
@@ -1030,7 +997,8 @@ static void proc_line(const char *path, char *buf, size_t len) {
 
 /* Appends `"key":value` (or `"key":null` when value < 0) to out. */
 static void put_num(char **out, size_t *left, const char *key, double value) {
-    int n = value < 0 ? snprintf(*out, *left, ",\"%s\":null", key) : snprintf(*out, *left, ",\"%s\":%.2f", key, value);
+    int n = value < 0 || !isfinite(value) ? snprintf(*out, *left, ",\"%s\":null", key)
+                                          : snprintf(*out, *left, ",\"%s\":%.2f", key, value);
     if (n > 0 && (size_t)n < *left) {
         *out += n;
         *left -= (size_t)n;

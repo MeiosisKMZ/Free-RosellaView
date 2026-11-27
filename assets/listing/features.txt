@@ -5,6 +5,6 @@ Smooth motion, up to 60 frames per second
 Lip sync that stays on track, with an adjustable audio delay
 Portrait and landscape, scaled to fit the screen
 Audio-only playback for music and podcasts
-Free to use; a one-time purchase removes the watermark
+Free to use; no in-app purchases
 Your screen never leaves your home network
 Open source

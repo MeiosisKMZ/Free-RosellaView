@@ -195,17 +195,6 @@ static napi_value js_stop(napi_env env, napi_callback_info info) {
     return make_bool(env, 1);
 }
 
-/* setWatermark(on) */
-static napi_value js_set_watermark(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value argv[1];
-    bool on = true;
-    napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
-    if (argc >= 1) napi_get_value_bool(env, argv[0], &on);
-    receiver_set_watermark(on);
-    return make_bool(env, on);
-}
-
 /* shiftAudio(ms): ms > 0 drops that much upcoming audio (sooner), < 0 inserts silence */
 static napi_value js_shift_audio(napi_env env, napi_callback_info info) {
     size_t argc = 1;
@@ -310,7 +299,6 @@ static napi_value module_init(napi_env env, napi_value exports) {
         {"requestKeyframe", NULL, js_request_keyframe, NULL, NULL, NULL, napi_default, NULL},
         {"setSentryEnvelopeListener", NULL, js_set_sentry_listener, NULL, NULL, NULL, napi_default, NULL},
         {"sentryInit", NULL, js_sentry_init, NULL, NULL, NULL, napi_default, NULL},
-        {"setWatermark", NULL, js_set_watermark, NULL, NULL, NULL, napi_default, NULL},
         {"getStats", NULL, js_get_stats, NULL, NULL, NULL, napi_default, NULL},
         {"setVideoLatency", NULL, js_set_video_latency, NULL, NULL, NULL, napi_default, NULL},
         {"nativeVideo", NULL, js_native_video, NULL, NULL, NULL, napi_default, NULL},

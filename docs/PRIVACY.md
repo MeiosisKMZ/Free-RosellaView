@@ -22,13 +22,9 @@ RosellaView doesn't send device names, device IDs, network (MAC or IP) addresses
 
 This is used only to diagnose and improve RosellaView. It isn't sold, shared for advertising, or combined with other data. Sentry keeps it for up to 90 days.
 
-## Purchases
-
-The "remove watermark" purchase is handled by the Amazon Appstore under Amazon's privacy notice. RosellaView only learns whether you own it.
-
 ## Settings stored on the TV
 
-Your audio-delay setting for each device (keyed by the device's AirPlay ID), the Compatibility Mode setting and whether the watermark is unlocked are stored on the TV only.
+Your audio-delay setting for each device (keyed by the device's AirPlay ID) and the Compatibility Mode setting are stored on the TV only.
 
 ## Children
 

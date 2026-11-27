@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import React, {useEffect, useRef, useState} from 'react';
-import {AppState, Dimensions, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Dimensions, Pressable, StyleSheet, Text, View} from 'react-native';
 import {AsyncStorage} from '@amazon-devices/react-native-kepler';
 import {KeplerVideoSurfaceView} from '@amazon-devices/react-native-w3cmedia';
 import {Receiver, ReceiverEvent, SegmentKind} from 'rosellaview-native';
@@ -13,19 +13,13 @@ import {RosellaSurface} from 'rosellaview-surface';
 import {About} from './About';
 import {AvDelayOverlay} from './AvDelayOverlay';
 import {AvSync} from './AvSync';
-import {KeepAwake} from './KeepAwake';
 import {MirrorPlayer} from './MirrorPlayer';
 import {NativeVideo} from './NativeVideo';
-import {buyUnlock, cachedUnlocked, isUnlocked, UNLOCK_TITLE, unlockTitle} from './Purchases';
-import {log, receiverEvent, receiverStats, resetStats, setPremium, streamEnd, warn} from './Telemetry';
-import {Watermark} from './Watermark';
+import {log, receiverEvent, receiverStats, resetStats, streamEnd, warn} from './Telemetry';
 
 // The receiver advertises as "RosellaView <TAG>", TAG derived from the
 // device's persistent ID (native/src/receiver.c).
 const RECEIVER_BASE_NAME = 'RosellaView';
-// Until the unlock is purchased the watermark is on: the bouncing plate over
-// mirrored video, and a spoken "Preview." every 5 s of audio, mirroring
-// included (mixed natively, native/src/audio.c).
 const FLAC_MIME = 'audio/mp4; codecs="flac"';
 const AAC_LC_MIME = 'audio/mp4; codecs="mp4a.40.2"';
 
@@ -61,10 +55,6 @@ export const App = () => {
   const [sender, setSender] = useState<string | null>(null);
   const [receiverName, setReceiverName] = useState(RECEIVER_BASE_NAME);
   const [audioOnly, setAudioOnly] = useState(false);
-  const [unlocked, setUnlocked] = useState(false);
-  const [buying, setBuying] = useState(false);
-  // The button says what the Appstore calls the item (review checks they match).
-  const [buyTitle, setBuyTitle] = useState(UNLOCK_TITLE);
   const [videoSize, setVideoSize] = useState<[number, number]>([0, 0]);
   const player = useRef<MirrorPlayer | null>(null);
   // Video goes to the native pipeline (RosellaSurface) unless the viewer has
@@ -81,7 +71,6 @@ export const App = () => {
   const audioCt = useRef(0);
   const volume = useRef(1);
   const surface = useRef<string | null>(null);
-  const keepAwake = useRef(new KeepAwake(log));
   const avSync = useRef(new AvSync()).current;
   const [avDelay, setAvDelay] = useState(0);
   useEffect(() => {
@@ -200,8 +189,6 @@ export const App = () => {
     });
 
     log(`start(${RECEIVER_BASE_NAME}) -> ${Receiver.start(RECEIVER_BASE_NAME)}`);
-    const awake = keepAwake.current;
-    awake.set(true);
     let statsTicks = 0;
     const stats = setInterval(() => {
       const s = Receiver.stats();
@@ -234,52 +221,8 @@ export const App = () => {
       Receiver.onAudio(null);
       closePlayer();
       closeAudio();
-      awake.set(false);
     };
   }, [avSync]);
-
-  // Entitlement: the cached answer at once, then the Appstore's at launch and
-  // on every return to the foreground, so a purchase or refund made elsewhere
-  // is picked up without a restart. If the Appstore can't answer, the cached
-  // answer stands.
-  useEffect(() => {
-    let answered = false; // a live answer beats the cached one
-    cachedUnlocked().then((u) => {
-      if (u && !answered) {
-        setUnlocked(true);
-      }
-    });
-    const refresh = () =>
-      isUnlocked(log)
-        .then((u) => {
-          log(`unlocked=${u === null ? 'unknown (kept cached)' : u}`);
-          if (u !== null) {
-            answered = true;
-            setUnlocked(u);
-          }
-        })
-        .catch((e) => log(`entitlement check failed: ${String(e)}`));
-    refresh();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        refresh();
-      }
-    });
-    return () => sub.remove();
-  }, []);
-
-  // Streaming sessions record whether the unlock is owned (Telemetry.ts).
-  useEffect(() => setPremium(unlocked), [unlocked]);
-
-  useEffect(() => {
-    unlockTitle(log)
-      .then((t) => t && setBuyTitle(t))
-      .catch((e) => log(`product data failed: ${String(e)}`));
-  }, []);
-
-  useEffect(() => {
-    Receiver.setWatermark(!unlocked);
-  }, [unlocked]);
 
   useEffect(() => {
     AsyncStorage.getItem(COMPATIBILITY_KEY)
@@ -301,27 +244,6 @@ export const App = () => {
     AsyncStorage.setItem(COMPATIBILITY_KEY, on ? '1' : '0').catch(() => undefined);
   };
 
-  const onRemoveWatermark = () => {
-    if (buying) {
-      return;
-    }
-    setBuying(true);
-    buyUnlock(log)
-      .then((ok) => {
-        if (ok) {
-          setUnlocked(true);
-        }
-      })
-      .catch((e) => log(`purchase failed: ${String(e)}`))
-      .finally(() => setBuying(false));
-  };
-
-  // The silent keep-awake loop runs only while nothing is connected, so it
-  // never competes with the real players for audio focus.
-  useEffect(() => {
-    keepAwake.current.set(sender === null);
-  }, [sender]);
-
   if (mirroring) {
     return (
       <View style={styles.root}>
@@ -340,7 +262,6 @@ export const App = () => {
             }}
           />
         )}
-        {unlocked ? null : <Watermark />}
         <AvDelayOverlay
           active={mirroring}
           delayMs={avDelay}
@@ -384,22 +305,6 @@ export const App = () => {
       <Text style={styles.line}>Open AirPlay and select</Text>
       <Text style={styles.name}>{receiverName}</Text>
       {sender ? <Text style={styles.subtle}>Connecting to {sender}…</Text> : null}
-      {/* The purchase button and About link give way to "Connecting to…",
-          which would otherwise run into them. */}
-      {unlocked || sender ? null : (
-        // Unfocused until the first remote press, and pinned to the bottom
-        // so the instructions stay centred.
-        <Pressable
-          disabled={buying}
-          onPress={onRemoveWatermark}
-          style={({focused}) => [styles.button, focused && styles.buttonFocused]}>
-          {({focused}) => (
-            <Text style={[styles.buttonText, focused && styles.buttonTextFocused]}>
-              {buying ? 'Opening Appstore…' : buyTitle}
-            </Text>
-          )}
-        </Pressable>
-      )}
       {sender ? null : (
         <Pressable onPress={() => setShowAbout(true)} style={styles.about}>
           {({focused}) => <Text style={[styles.aboutText, focused && styles.aboutTextFocused]}>About & privacy</Text>}
@@ -416,18 +321,6 @@ const styles = StyleSheet.create({
   line: {color: '#ddd', fontSize: 40},
   name: {color: '#fff', fontSize: 64, fontWeight: 'bold', marginTop: 12},
   subtle: {color: '#888', fontSize: 28, marginTop: 24},
-  button: {
-    position: 'absolute',
-    bottom: 104,
-    paddingHorizontal: 40,
-    paddingVertical: 16,
-    borderRadius: 40,
-    borderWidth: 3,
-    borderColor: '#666',
-  },
-  buttonFocused: {backgroundColor: '#fff', borderColor: '#fff'},
-  buttonText: {color: '#aaa', fontSize: 30},
-  buttonTextFocused: {color: '#000'},
   about: {position: 'absolute', bottom: 44, paddingHorizontal: 12, paddingVertical: 4},
   aboutText: {color: '#777', fontSize: 20, textDecorationLine: 'underline'},
   aboutTextFocused: {color: '#fff'},

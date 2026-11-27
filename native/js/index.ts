@@ -22,7 +22,6 @@ interface NativeReceiver {
   requestKeyframe(): boolean;
   setSentryEnvelopeListener(listener: ((kind: number, envelope: ArrayBuffer) => void) | null): boolean;
   sentryInit(dsn: string, release: string, dist: string, environment: string, deviceModel: string): boolean;
-  setWatermark(on: boolean): boolean;
   getStats(): string;
   setVideoLatency(ms: number): boolean;
   setAudioLatency(ms: number): boolean;
@@ -92,12 +91,21 @@ export const Receiver = {
   /** Starts native crash reporting; deviceModel is the Fire TV's, for the reports' device context. */
   sentryInit: (dsn: string, release: string, dist: string, environment: string, deviceModel: string): boolean =>
     native.sentryInit(dsn, release, dist, environment, deviceModel),
-  /** Audio carries a spoken "Preview." every 5 s while on (the default). */
-  setWatermark: (on: boolean): boolean => native.setWatermark(on),
   /** Native video: how long after capture frames are shown (ms). */
   setVideoLatency: (ms: number): boolean => native.setVideoLatency(Math.round(ms)),
   /** Native audio: how long after capture audio is heard (ms): video's latency plus the audio delay. */
   setAudioLatency: (ms: number): boolean => native.setAudioLatency(Math.round(ms)),
   nativeVideo: (): NativeVideoState => JSON.parse(native.nativeVideo()) as NativeVideoState,
-  stats: (): Record<string, unknown> => JSON.parse(native.getStats()) as Record<string, unknown>,
+  stats: (): Record<string, unknown> => {
+    const json = native.getStats();
+    try {
+      return JSON.parse(json) as Record<string, unknown>;
+    } catch (error) {
+      // A malformed native stats sample must not take down the receiver. Keep
+      // the raw one-line payload in loggingctl so the producer can be diagnosed.
+      const runtimeConsole = (globalThis as unknown as {console?: {log(message: string): void}}).console;
+      runtimeConsole?.log(`invalid native stats JSON: ${String(error)}; payload=${json}`);
+      return {};
+    }
+  },
 };

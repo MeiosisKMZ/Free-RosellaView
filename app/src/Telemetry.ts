@@ -18,13 +18,12 @@ let senderAttributes: Record<string, string> = {};
 // Usage: each streaming session is a transaction ("streaming session",
 // op receiver.session), from the first sender connecting to the last one
 // leaving or the app closing. It carries no identifier: the TV's model,
-// whether the unlock is owned, what was streamed and from what kind of
-// device. Each is a span attribute, which Sentry.ts also sends as a tag. A
+// what was streamed and from what kind of device. Each is a span attribute,
+// which Sentry.ts also sends as a tag. A
 // launch the OS kills mid-session never ends its transaction, so that
 // session isn't counted.
 type StreamKind = 'connected' | 'audio' | 'mirroring';
 let stream: {span: Span; kind: StreamKind} | null = null;
-let premium = false;
 
 function streamSet(key: string, value: string | boolean): void {
   stream?.span.setAttribute(key, value);
@@ -39,7 +38,6 @@ function streamStart(): void {
     kind: 'connected',
   };
   streamSet('device.model', TV_MODEL);
-  streamSet('premium', premium);
   streamSet('session.kind', 'connected');
 }
 
@@ -50,12 +48,6 @@ function streamKind(kind: StreamKind): void {
     stream.kind = kind;
     streamSet('session.kind', kind);
   }
-}
-
-/** Whether the unlock is owned: recorded on the open session and on later ones. */
-export function setPremium(owned: boolean): void {
-  premium = owned;
-  streamSet('premium', owned);
 }
 
 /** Ends the streaming session, if one is open. */

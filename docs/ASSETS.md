@@ -29,14 +29,12 @@ assets/
     long-description.txt    Long description
     features.txt            Product feature bullets, one per line
     keywords.txt            Keywords, space-delimited, one line
-  iap/
-    in-app-items.csv        In-app items, for the console's CSV import
   sources/                  What the images are made from (firetv-icon.svg,
                             firetv-background.svg, tablet-icon.svg) and
                             render.sh, which renders them to the PNGs above
 ```
 
-Platform-specific assets carry a `firetv-` or `tablet-` prefix. The text, the in-app items and the sources are shared.
+Platform-specific assets carry a `firetv-` or `tablet-` prefix. The listing text and sources are shared.
 
 The images are committed as the exact files to upload, so nothing has to be rebuilt at submission time. Their sources go in `sources/`. The logo and mark already live in `docs/brand/`; reference them rather than copying.
 
@@ -61,20 +59,9 @@ Limits are in characters (an emoji counts as one). Files are UTF-8 with no trail
 |---|---|---|
 | `listing/title.txt` | 200 | `RosellaView: Screen Mirroring for iPhone, iPad & Mac`. Apple's product names appear only after our name, as a compatibility statement ("App name for iPhone", Apple's App Store marketing guidelines), and only for products it works with. No "AirPlay" (a licensed program we aren't part of), no "Vega", no "Fire TV". |
 | `listing/short-description.txt` | 1,200 | Shown first; starts with "Receive AirPlay screen mirroring from iPhone, iPad and Mac." This is the one place "AirPlay" appears, with the non-affiliation and trademark lines right after it. |
-| `listing/long-description.txt` | 4,000 | How to use it (same Wi-Fi network; Control Center → Screen Mirroring), what works and what may not (from `docs/COMPATIBILITY.md`), the watermark and its one-time purchase, privacy in one sentence with the policy URL, and the UxPlay/source line. No second "AirPlay": say "screen mirroring". |
+| `listing/long-description.txt` | 4,000 | How to use it (same Wi-Fi network; Control Center → Screen Mirroring), what works and what may not (from `docs/COMPATIBILITY.md`), privacy in one sentence with the policy URL, and the UxPlay/source line. No second "AirPlay": say "screen mirroring". |
 | `listing/features.txt` | 10 lines | One feature per line, short (the console shows them as bullets). No "AirPlay". |
 | `listing/keywords.txt` | Space-delimited | Search terms describing the function, plus the devices it works with (`iphone ipad mac`, referential like the title; since 2026-11-12). No "Apple", no competitors' names. "AirPlay" only if a search for it doesn't already find RosellaView through the description (`.claude/docs/TODO.md`). |
-
-## In-app items (`iap/in-app-items.csv`)
-
-The Developer Console imports in-app items from CSV: **In-App Items → Import Multiple IAPs using CSV**, choosing TEST (Live App Testing) or TEST and LIVE. The format follows Amazon's Vega template (https://amzndevresources.com/vega/Amazon_IAP_Template.csv) and its field reference (https://developer.amazon.com/docs/in-app-purchasing/iap-bulk-items-csv.html):
-
-- UTF-8, CRLF line endings, one header row:
-  `Product ID (SKU),Locale; Title; Description,Auto Fill Prices,Price,IAP Type`
-- **Product ID:** `rosellaview.remove_watermark`. It must match `UNLOCK_SKU` in `app/src/Purchases.ts`. It's unique per developer account and can't be changed or deleted once submitted.
-- **Locale; Title; Description:** semicolon-separated sets ending in `;`. `en_US` is required. Keep commas and double quotes out of it: the file isn't quoted.
-- **Auto Fill Prices `TRUE`** with **Price** `USD; 3990000`: $3.99, in millionths of the currency unit, with the other marketplaces filled in from it.
-- **IAP Type:** `Entitlement` (a one-time unlock). It can't be changed after creation.
 
 ## Not in this folder
 

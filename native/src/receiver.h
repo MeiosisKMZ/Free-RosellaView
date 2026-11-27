@@ -40,11 +40,6 @@ int receiver_is_running(void);
  * pairing key) and starts again with a new one. Returns receiver_start's. */
 int receiver_reset_identity(void);
 
-/* While on (the default), audio carries a spoken "Preview." every 5 s of
- * playback (mirroring and audio-only alike); the app turns it off once the
- * unlock is purchased. */
-void receiver_set_watermark(int on);
-
 /* Shifts audio for A/V sync (see audio_shift): ms > 0 plays it sooner. */
 void receiver_shift_audio(int ms);
 

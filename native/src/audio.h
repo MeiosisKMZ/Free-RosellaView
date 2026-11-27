@@ -34,12 +34,6 @@ void audio_push(audio_pipeline *p, const uint8_t *data, size_t len, uint32_t rtp
 /* Samples of silence inserted for lost packets so far. */
 uint64_t audio_concealed(const audio_pipeline *p);
 
-/* The spoken watermark: mono s16 44.1 kHz PCM (copied), mixed into decoded
- * audio every PREVIEW_INTERVAL while enabled. AAC-LC passthrough (ct 4)
- * can't carry it, since that path isn't decoded. */
-void audio_set_preview_clip(audio_pipeline *p, const int16_t *clip, size_t samples);
-void audio_set_preview_enabled(audio_pipeline *p, int enabled);
-
 /* Moves audio against the sender's timeline, for A/V sync: ms > 0 drops that
  * much of the upcoming audio (it plays sooner), ms < 0 inserts silence (it
  * plays later). Seeking the platform's live audio player doesn't work. Not

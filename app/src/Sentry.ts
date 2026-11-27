@@ -162,7 +162,7 @@ export function initSentry(): void {
     // without it drops every span.
     tracesSampleRate: 1,
     traceLifecycle: 'static',
-    // A transaction's attributes (premium, device.model…) also go out as
+    // A transaction's attributes (device.model…) also go out as
     // tags, which Discover and alerts filter transactions by. Breadcrumbs
     // stay with errors: the session's trace already has them as logs.
     beforeSendTransaction(event) {

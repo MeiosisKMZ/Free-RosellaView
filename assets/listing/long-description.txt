@@ -14,8 +14,8 @@ WHAT YOU GET
 - Video inside mirrored apps, such as Photos, Safari and YouTube, and full-screen video from a Mac.
 - Music and podcasts with screen mirroring off, played as audio only.
 
-FREE, WITH A WATERMARK
-RosellaView is free to use. Until you unlock it, a small RosellaView badge moves around the picture and a short spoken "Preview" plays now and then. A one-time purchase removes both, for good.
+FREE TO USE
+RosellaView is free to use, with no in-app purchases.
 
 GOOD TO KNOW
 - Copy-protected video (most paid streaming apps) isn't sent by iPhone and iPad when mirroring, so it won't appear.
