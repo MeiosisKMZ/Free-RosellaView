@@ -101,7 +101,7 @@ jobs:
       - name: Build
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_UPLOAD: 0
+          SENTRY_UPLOAD: '0'
           RV_CCACHE: '1'
           CCACHE_MAXSIZE: 1G
           # The SDK's compilers are found by content, not mtime (the SDK is
